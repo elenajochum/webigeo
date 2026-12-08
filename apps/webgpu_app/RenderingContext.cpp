@@ -35,6 +35,7 @@
 
 #ifdef ALP_WEBGPU_APP_ENABLE_COMPUTE
 #include "compute/OverlayRenderNode.h"
+#include "compute/StreamlineOverlayNode.h"
 #include "webgpu/compute/NodeRegistry.h"
 #endif
 
@@ -176,6 +177,8 @@ void RenderingContext::initialize(webgpu::Context& ctx)
     // The terminal node that forwards compute-graph results onto the overlay renderer needs to be registered
     webgpu_compute::NodeRegistry::instance().register_node(
         "OverlayRenderNode", [ctx = m_engine_context.get()](webgpu::Context&) { return std::make_unique<webgpu_compute::nodes::OverlayRenderNode>(*ctx); });
+    webgpu_compute::NodeRegistry::instance().register_node(
+        "StreamlineOverlayNode", [ctx = m_engine_context.get()](webgpu::Context&) { return std::make_unique<webgpu_compute::nodes::StreamlineOverlayNode>(*ctx); });
 #endif
 
     nucleus::utils::thread::async_call(this, [this]() { emit this->initialised(); });
