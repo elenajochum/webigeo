@@ -27,6 +27,7 @@
 #include <webgpu/base/Buffer.h>
 #include <webgpu/base/Framebuffer.h>
 #include <webgpu/base/raii/Pipeline.h>
+#include <webgpu/base/raii/RawBuffer.h>
 
 namespace webgpu_engine {
 
@@ -40,6 +41,8 @@ public:
 
     void init(Context& ctx) override;
     void update_gpu_settings();
+    // copies the cell buffer (row-major, dimensions.x * dimensions.y values) into the overlay's own buffer
+    void set_buffer(webgpu::raii::RawBuffer<uint32_t>& source, glm::uvec2 dimensions);
     void draw(const WGPUCommandEncoder& command_encoder,
         const webgpu::raii::TextureView& position_view,
         const webgpu::raii::TextureView& normal_view,
@@ -55,6 +58,7 @@ private:
     struct GpuSettings {
         glm::vec2 aabb_min = glm::vec2(0.0f);
         glm::vec2 aabb_size = glm::vec2(1.0f);
+        glm::uvec2 dimensions = glm::uvec2(1u); // raster size of the cell buffer
         float opacity = 1.0f;
         float _pad = 0.0f; // wgsl rounds struct up to a multiple of 8 bytes, buffer must not be smaller
     };
@@ -63,6 +67,8 @@ private:
 
     std::unique_ptr<webgpu::raii::GenericRenderPipeline> m_pipeline;
     std::unique_ptr<webgpu::Buffer<GpuSettings>> m_settings_uniform;
+    std::unique_ptr<webgpu::raii::RawBuffer<uint32_t>> m_cells; // own copy of the cell buffer
+    glm::uvec2 m_dimensions = glm::uvec2(1u);
 };
 
 } // namespace webgpu_engine

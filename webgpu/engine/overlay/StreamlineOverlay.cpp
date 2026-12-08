@@ -53,8 +53,13 @@ void StreamlineOverlay::init(Context& context)
         background_entry.texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
         background_entry.texture.viewDimension = WGPUTextureViewDimension_2D;
 
+        WGPUBindGroupLayoutEntry cells_entry {};
+        cells_entry.binding = 3;
+        cells_entry.visibility = WGPUShaderStage_Fragment;
+        cells_entry.buffer.type = WGPUBufferBindingType_ReadOnlyStorage;
+
         return std::make_unique<webgpu::raii::BindGroupLayout>(device,
-            std::vector<WGPUBindGroupLayoutEntry> { position_entry, settings_entry, background_entry },
+            std::vector<WGPUBindGroupLayoutEntry> { position_entry, settings_entry, background_entry, cells_entry },
             "streamline overlay bind group layout");
     });
 
@@ -77,6 +82,8 @@ void StreamlineOverlay::init(Context& context)
     });
 
     m_settings_uniform = std::make_unique<webgpu::Buffer<GpuSettings>>(ctx.device(), WGPUBufferUsage_CopyDst | WGPUBufferUsage_Uniform);
+    // one empty cell until graph delivers data, bind group needs valid buffer
+    m_cells = std::make_unique<webgpu::raii::RawBuffer<uint32_t>>(ctx.device(), WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst, 1, "streamline overlay cells");
     update_gpu_settings();
 }
 
@@ -84,9 +91,23 @@ void StreamlineOverlay::update_gpu_settings()
 {
     m_settings_uniform->data.aabb_min = glm::vec2(settings.aabb.min);
     m_settings_uniform->data.aabb_size = glm::vec2(settings.aabb.size());
+    m_settings_uniform->data.dimensions = m_dimensions;
     m_settings_uniform->data.opacity = settings.opacity;
     m_settings_uniform->update_gpu_data(m_ctx->queue());
 }
+
+// overlay reads simulation buffer
+void StreamlineOverlay::set_buffer(webgpu::raii::RawBuffer<uint32_t>& source, glm::uvec2 dimensions)
+{
+    // simulation recreates its buffers on every run, so keep own copy
+    if (m_cells->size() != source.size())
+        m_cells = std::make_unique<webgpu::raii::RawBuffer<uint32_t>>(
+            m_ctx->device(), WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst, source.size(), "streamline overlay cells");
+    source.copy_to_buffer(m_ctx->device(), *m_cells); // gpu to gpu, queued after the simulation's work
+    m_dimensions = dimensions;
+    update_gpu_settings();
+}
+
 
 void StreamlineOverlay::draw(const WGPUCommandEncoder& command_encoder,
     const webgpu::raii::TextureView& position_view,
@@ -107,6 +128,7 @@ void StreamlineOverlay::draw(const WGPUCommandEncoder& command_encoder,
             position_view.create_bind_group_entry(0),
             m_settings_uniform->raw_buffer().create_bind_group_entry(1),
             current_input.texture_view().create_bind_group_entry(2),
+            m_cells->create_bind_group_entry(3),
         },
         "streamline overlay bind group");
 

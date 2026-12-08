@@ -20,6 +20,7 @@
 #include "StreamlineOverlayNode.h"
 
 #include "nucleus/srs.h"
+#include <webgpu/base/raii/RawBuffer.h>
 #include <webgpu/engine/Context.h>
 #include <webgpu/engine/overlay/OverlayRenderer.h>
 #include <webgpu/engine/overlay/StreamlineOverlay.h>
@@ -27,18 +28,27 @@
 namespace webgpu_compute::nodes {
 
 StreamlineOverlayNode::StreamlineOverlayNode(webgpu_engine::Context& context)
-    : Node({ InputSocket(*this, "region aabb", data_type<const radix::geometry::Aabb<2, double>*>()) }, {})
+    : Node(
+          {
+              InputSocket(*this, "region aabb", data_type<const radix::geometry::Aabb<2, double>*>()),
+              InputSocket(*this, "raster dimensions", data_type<glm::uvec2>()),
+              InputSocket(*this, "streamline buffer", data_type<webgpu::raii::RawBuffer<uint32_t>*>()),
+          },
+          {})
     , m_context(&context)
 {
 }
 
 void StreamlineOverlayNode::run_impl()
 {
-    if (!input_socket("region aabb").is_socket_connected()) {
+    if (!input_socket("region aabb").is_socket_connected() || !input_socket("raster dimensions").is_socket_connected()
+        || !input_socket("streamline buffer").is_socket_connected()) {
         complete_run();
         return;
     }
     const auto* aabb = std::get<data_type<const radix::geometry::Aabb<2, double>*>()>(input_socket("region aabb").get_connected_data());
+    const auto dimensions = std::get<data_type<glm::uvec2>()>(input_socket("raster dimensions").get_connected_data());
+    auto* buffer = std::get<data_type<webgpu::raii::RawBuffer<uint32_t>*>()>(input_socket("streamline buffer").get_connected_data());
 
     // create the overlay on the first run, or again if the user deleted it in the overlay panel
     auto overlay = m_overlay.lock();
@@ -53,7 +63,7 @@ void StreamlineOverlayNode::run_impl()
     radix::geometry::Aabb<2, double> trimmed = *aabb;
     trimmed.max -= glm::dvec2(nucleus::srs::tile_width(18) / 65, nucleus::srs::tile_height(18) / 65);
     overlay->settings.aabb = trimmed;
-    overlay->update_gpu_settings();
+    overlay->set_buffer(*buffer, dimensions); // also uploads the settings
 
     m_context->request_redraw(); // rendering is on demand
     complete_run();

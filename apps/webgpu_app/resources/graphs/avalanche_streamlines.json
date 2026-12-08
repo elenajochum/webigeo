@@ -2,6 +2,26 @@
     "connections": [
         { 
             "from": { 
+                "node": "Streamline Simulation", 
+                "socket": "raster dimensions" 
+            }, 
+            "to": { 
+                "node": "Streamlines", 
+                "socket": "raster dimensions" 
+            } 
+        },
+        { 
+            "from": { 
+                "node": "Streamline Simulation", 
+                "socket": "layer2_cellCounts" 
+            }, 
+            "to": { 
+                "node": "Streamlines", 
+                "socket": "streamline buffer" 
+            } 
+        },
+        { 
+            "from": { 
                 "node": "Select Tiles", 
                 "socket": "region aabb" 
             }, 
@@ -192,31 +212,31 @@
         },
         {
             "from": {
-                "node": "compute_avalanche_trajectories_node_1",
+                "node": "Streamline Simulation",
                 "socket": "raster dimensions"
             },
             "to": {
-                "node": "buffer_to_texture_node_1",
+                "node": "Streamline Color Mapping",
                 "socket": "raster dimensions"
             }
         },
         {
             "from": {
-                "node": "compute_avalanche_trajectories_node_1",
+                "node": "Streamline Simulation",
                 "socket": "layer1_zdelta"
             },
             "to": {
-                "node": "buffer_to_texture_node_1",
+                "node": "Streamline Color Mapping",
                 "socket": "storage buffer"
             }
         },
         {
             "from": {
-                "node": "compute_avalanche_trajectories_node_1",
+                "node": "Streamline Simulation",
                 "socket": "layer2_cellCounts"
             },
             "to": {
-                "node": "buffer_to_texture_node_1",
+                "node": "Streamline Color Mapping",
                 "socket": "transparency buffer"
             }
         },
@@ -226,7 +246,7 @@
                 "socket": "region aabb"
             },
             "to": {
-                "node": "compute_avalanche_trajectories_node_1",
+                "node": "Streamline Simulation",
                 "socket": "region aabb"
             }
         },
@@ -236,7 +256,7 @@
                 "socket": "normal texture"
             },
             "to": {
-                "node": "compute_avalanche_trajectories_node_1",
+                "node": "Streamline Simulation",
                 "socket": "normal texture"
             }
         },
@@ -246,7 +266,7 @@
                 "socket": "decoded texture"
             },
             "to": {
-                "node": "compute_avalanche_trajectories_node_1",
+                "node": "Streamline Simulation",
                 "socket": "height texture"
             }
         },
@@ -256,17 +276,17 @@
                 "socket": "release point texture"
             },
             "to": {
-                "node": "compute_avalanche_trajectories_node_1",
+                "node": "Streamline Simulation",
                 "socket": "release point texture"
             }
         },
         {
             "from": {
-                "node": "buffer_to_texture_node_1",
+                "node": "Streamline Color Mapping",
                 "socket": "texture"
             },
             "to": {
-                "node": "overlay_render_node_1",
+                "node": "Streamline Reference",
                 "socket": "texture"
             }
         },
@@ -276,7 +296,7 @@
                 "socket": "region aabb"
             },
             "to": {
-                "node": "overlay_render_node_1",
+                "node": "Streamline Reference",
                 "socket": "region aabb"
             }
         }
@@ -458,7 +478,7 @@
         },
         {
             "enabled": true,
-            "name": "buffer_to_texture_node_1",
+            "name": "Streamline Color Mapping",
             "settings": {
                 "color_map_bounds": [
                     0,
@@ -485,7 +505,7 @@
         },
         {
             "enabled": true,
-            "name": "compute_avalanche_trajectories_node_1",
+            "name": "Streamline Simulation",
             "settings": {
                 "active_model": 0,
                 "active_runout_model": 2,
@@ -524,7 +544,7 @@
         },
         {
             "enabled": true,
-            "name": "overlay_render_node_1",
+            "name": "Streamline Reference",
             "settings": {
                 "copy": false
             },
@@ -599,19 +619,19 @@
                     281.6171875
                 ]
             },
-            "buffer_to_texture_node_1": {
+            "Streamline Color Mapping": {
                 "position": [
                     1176,
                     826.5
                 ]
             },
-            "compute_avalanche_trajectories_node_1": {
+            "Streamline Simulation": {
                 "position": [
                     905,
                     737.5
                 ]
             },
-            "overlay_render_node_1": {
+            "Streamline Reference": {
                 "position": [
                     1387,
                     871.5

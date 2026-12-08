@@ -28,10 +28,12 @@
 @group(2) @binding(0) var position_texture: texture_2d<f32>;
 @group(2) @binding(1) var<uniform> settings: StreamlineOverlaySettings;
 @group(2) @binding(2) var background: texture_2d<f32>; // ping-pong: previous overlay state (premultiplied)
+@group(2) @binding(3) var<storage, read> cells: array<u32>; // row-major raster over the region, row 0 = north
 
 struct StreamlineOverlaySettings {
     aabb_min: vec2f,
     aabb_size: vec2f,
+    dimensions: vec2u,
     opacity: f32,
 }
 
@@ -52,9 +54,13 @@ fn fragmentMain(in: VertexOut) -> @location(0) vec4f {
     var src = vec4f(0.0);
     let aabb_max = settings.aabb_min + settings.aabb_size;
     if !(dist <= 0.0 || any(pos_ws.xy < settings.aabb_min) || any(pos_ws.xy > aabb_max)) {
-        // placeholder: colour the simulation region violet
-        let a = 0.3 * settings.opacity;
-        src = vec4f(vec3f(0.44, 0.29, 0.59) * a, a);
+        // nearest cell for this pixel
+        let cell = min(vec2u(uv * vec2f(settings.dimensions)), settings.dimensions - 1u);
+        let index = cell.y * settings.dimensions.x + cell.x;
+        // guard: a disabled layer is only one element long
+        if index < arrayLength(&cells) && cells[index] > 0u {
+            src = vec4f(vec3f(1.0) * settings.opacity, settings.opacity);
+        }
     }
 
     //Blend over previous overlay in premultiplied alpha space:
