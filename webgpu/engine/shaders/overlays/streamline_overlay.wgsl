@@ -37,6 +37,15 @@ struct StreamlineOverlaySettings {
     opacity: f32,
 }
 
+const TAU_SCALE: f32 = 100.0; // must match avalanche_trajectories_compute.wgsl
+const MAX_TAU: f32 = 60.0; // seconds shown as the brightest colour, debug for now
+
+// travel time in seconds of an encoded cell, see encode_cell in avalanche_trajectories_compute.wgsl
+fn decode_tau(cell: u32) -> f32 {
+    return f32((~cell) & 0xFFFFFFu) / TAU_SCALE;
+}
+
+
 @fragment
 fn fragmentMain(in: VertexOut) -> @location(0) vec4f {
     let tci = vec2i(in.position.xy);
@@ -58,8 +67,11 @@ fn fragmentMain(in: VertexOut) -> @location(0) vec4f {
         let cell = min(vec2u(uv * vec2f(settings.dimensions)), settings.dimensions - 1u);
         let index = cell.y * settings.dimensions.x + cell.x;
         // guard: a disabled layer is only one element long
-        if index < arrayLength(&cells) && cells[index] > 0u {
-            src = vec4f(vec3f(1.0) * settings.opacity, settings.opacity);
+        if index < arrayLength(&cells) && cells[index] != 0u {
+            let t = clamp(decode_tau(cells[index]) / MAX_TAU, 0.0, 1.0);
+            // black at release point, white later (debug)
+            let colour = mix(vec3f(0.0, 0.0, 0.0), vec3f(1.0, 1.0, 1.0), t);
+            src = vec4f(colour * settings.opacity, settings.opacity);
         }
     }
 

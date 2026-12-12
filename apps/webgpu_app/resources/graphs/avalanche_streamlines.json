@@ -13,7 +13,7 @@
         { 
             "from": { 
                 "node": "Streamline Simulation", 
-                "socket": "layer2_cellCounts" 
+                "socket": "layer6_tau" 
             }, 
             "to": { 
                 "node": "Streamlines", 
@@ -522,9 +522,10 @@
                 "output_layer": {
                     "layer1_zdelta_enabled": 1,
                     "layer2_cellCounts_enabled": 1,
-                    "layer3_travelLength_enabled": 1,
-                    "layer4_travelAngle_enabled": 1,
-                    "layer5_altitudeDifference_enabled": 1
+                    "layer3_travelLength_enabled": 0,
+                    "layer4_travelAngle_enabled": 0,
+                    "layer5_altitudeDifference_enabled": 0,
+                    "layer6_tau_enabled": 1
                 },
                 "persistence_contribution": 0.8999999761581421,
                 "random_seed": 1,

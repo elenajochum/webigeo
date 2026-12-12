@@ -20,6 +20,8 @@
 #include "ComputeAvalancheTrajectoriesNode.h"
 
 #include <QDebug>
+#include <cmath>
+#include <nucleus/srs.h>
 
 namespace webgpu_compute::nodes {
 
@@ -51,6 +53,10 @@ ComputeAvalancheTrajectoriesNode::ComputeAvalancheTrajectoriesNode(webgpu::Conte
                   "layer5_altitudeDifference",
                   data_type<webgpu::raii::RawBuffer<uint32_t>*>(),
                   [this]() { return m_layer5_altitudeDifference_buffer.get(); }),
+              OutputSocket(*this, 
+                  "layer6_tau", 
+                  data_type<webgpu::raii::RawBuffer<uint32_t>*>(), 
+                  [this]() { return m_layer6_tau_buffer.get(); }),
           })
     , m_ctx(&ctx)
     , m_settings { settings }
@@ -124,8 +130,13 @@ ComputeAvalancheTrajectoriesNode::ComputeAvalancheTrajectoriesNode(webgpu::Conte
         e11.visibility = WGPUShaderStage_Compute;
         e11.buffer.type = WGPUBufferBindingType_Storage;
 
+        WGPUBindGroupLayoutEntry e12 {};
+        e12.binding = 12;
+        e12.visibility = WGPUShaderStage_Compute;
+        e12.buffer.type = WGPUBufferBindingType_Storage;
+
         return std::make_unique<webgpu::raii::BindGroupLayout>(dev,
-            std::vector<WGPUBindGroupLayoutEntry> { e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11 },
+            std::vector<WGPUBindGroupLayoutEntry> { e0, e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12 },
             "avalanche trajectories compute bind group layout");
     });
     reg.register_pipeline([this](WGPUDevice device, const webgpu::RenderResourceRegistry& reg) {
@@ -221,10 +232,17 @@ void ComputeAvalancheTrajectoriesNode::run_impl()
         WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc,
         m_settings.output_layer.layer5_altitudeDifference_enabled ? (m_output_dimensions.x * m_output_dimensions.y) : 1,
         "avalanche trajectories altitudeDifference storage");
+    m_layer6_tau_buffer = std::make_unique<webgpu::raii::RawBuffer<uint32_t>>(m_ctx->device(),
+        WGPUBufferUsage_Storage | WGPUBufferUsage_CopyDst | WGPUBufferUsage_CopySrc,
+        m_settings.output_layer.layer6_tau_enabled ? (m_output_dimensions.x * m_output_dimensions.y) : 1,
+        "avalanche trajectories tau storage");
 
     // update input settings on GPU side
     m_settings_uniform.data.output_resolution = m_output_dimensions;
     m_settings_uniform.data.region_size = glm::fvec2(region_aabb->size());
+    // web mercator stretches lengths by 1/cos(latitude), so ground metres = 3857 metres * cos(latitude)
+    const glm::dvec2 lat_long = nucleus::srs::world_to_lat_long(region_aabb->centre());
+    m_settings_uniform.data.metres_per_unit = float(std::cos(glm::radians(lat_long.x)));
     update_gpu_settings();
 
     // create bind group
@@ -241,6 +259,7 @@ void ComputeAvalancheTrajectoriesNode::run_impl()
         m_layer3_travelLength_buffer->create_bind_group_entry(9),
         m_layer4_travelAngle_buffer->create_bind_group_entry(10),
         m_layer5_altitudeDifference_buffer->create_bind_group_entry(11),
+        m_layer6_tau_buffer->create_bind_group_entry(12),
     };
 
     webgpu::raii::BindGroup compute_bind_group(
@@ -353,6 +372,7 @@ void ComputeAvalancheTrajectoriesNode::serialize_settings(QJsonObject& out) cons
         { "layer3_travelLength_enabled", static_cast<int>(s.output_layer.layer3_travelLength_enabled) },
         { "layer4_travelAngle_enabled", static_cast<int>(s.output_layer.layer4_travelAngle_enabled) },
         { "layer5_altitudeDifference_enabled", static_cast<int>(s.output_layer.layer5_altitudeDifference_enabled) },
+        { "layer6_tau_enabled", static_cast<int>(s.output_layer.layer6_tau_enabled) },
     };
     out["random_seed"] = static_cast<int>(s.random_seed);
 }
@@ -422,6 +442,9 @@ void ComputeAvalancheTrajectoriesNode::deserialize_settings(const QJsonObject& i
         if (l.contains("layer5_altitudeDifference_enabled"))
             s.output_layer.layer5_altitudeDifference_enabled
                 = static_cast<uint32_t>(l["layer5_altitudeDifference_enabled"].toInt(static_cast<int>(s.output_layer.layer5_altitudeDifference_enabled)));
+        if (l.contains("layer6_tau_enabled"))
+            s.output_layer.layer6_tau_enabled
+                = static_cast<uint32_t>(l["layer6_tau_enabled"].toInt(static_cast<int>(s.output_layer.layer6_tau_enabled)));
     }
     if (in.contains("random_seed"))
         s.random_seed = static_cast<uint32_t>(in["random_seed"].toInt(static_cast<int>(s.random_seed)));

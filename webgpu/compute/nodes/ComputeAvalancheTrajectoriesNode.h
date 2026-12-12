@@ -74,6 +74,7 @@ public:
         uint32_t layer3_travelLength_enabled = 1u;
         uint32_t layer4_travelAngle_enabled = 1u;
         uint32_t layer5_altitudeDifference_enabled = 1u;
+        uint32_t layer6_tau_enabled = 0u; // off by default, only streamline simulation needs it
     };
 
     struct AvalancheTrajectoriesSettings {
@@ -146,9 +147,12 @@ private:
         OutputLayerParams output_layer;
         // ^^ 8 byte ^^
 
-        uint32_t random_seed;
+        uint32_t random_seed; // 104
+        float metres_per_unit; // 108
         uint32_t _pad; // struct size must be a multiple of its alignment (8 bytes from vec2u/vec2f)
     };
+
+    static_assert(sizeof(AvalancheTrajectoriesSettingsUniform) == 112, "must match AvalancheTrajectoriesSettings in the wgsl");
 
 public:
     ComputeAvalancheTrajectoriesNode(webgpu::Context& ctx);
@@ -183,6 +187,7 @@ private:
     std::unique_ptr<webgpu::raii::RawBuffer<uint32_t>> m_layer3_travelLength_buffer;
     std::unique_ptr<webgpu::raii::RawBuffer<uint32_t>> m_layer4_travelAngle_buffer;
     std::unique_ptr<webgpu::raii::RawBuffer<uint32_t>> m_layer5_altitudeDifference_buffer;
+    std::unique_ptr<webgpu::raii::RawBuffer<uint32_t>> m_layer6_tau_buffer;
 
     glm::uvec2 m_output_dimensions;
 };

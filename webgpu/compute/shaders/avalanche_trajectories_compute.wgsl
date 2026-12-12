@@ -61,7 +61,9 @@ struct AvalancheTrajectoriesSettings {
     layer3_travelLength_enabled: u32,
     layer4_travelAngle_enabled: u32,
     layer5_altitudeDifference_enabled: u32,
+    layer6_tau_enabled: u32,
     random_seed: u32,
+    metres_per_unit: f32, // ground metres
 }
 
 // input
@@ -81,10 +83,23 @@ struct AvalancheTrajectoriesSettings {
 @group(0) @binding(9) var<storage, read_write> output_layer3_travelLength: array<atomic<u32>>;
 @group(0) @binding(10) var<storage, read_write> output_layer4_travelAngle: array<atomic<u32>>;
 @group(0) @binding(11) var<storage, read_write> output_layer5_altitudeDifference: array<atomic<u32>>;
+@group(0) @binding(12) var<storage, read_write> output_layer6_tau: array<atomic<u32>>;
 
 // note: as of writing this, wgsl only supports atomic access for storage buffers and only for u32 and i32
 //       therefore, we first write the risk value (along the trajectory as raster) into a buffer,
 //       then write its contents into a texture in a subsequent step (avalanche_trajectories_buffer_to_texture.wgsl)
+
+
+// encoding helper for tau for animation
+const TAU_SCALE: f32 = 100.0; // tau is stored in units of 0.01 s, must match streamline_overlay.wgsl
+
+// packs distance to the line (high 8 bits) and travel time (low 24 bits) into one cell value
+// stored inverted, so atomicMax keeps nearest line, then earliest arrival, and 0 means empty
+fn encode_cell(distance_q: u32, tau: f32) -> u32 {
+    let tau_q = min(u32(tau * TAU_SCALE), 0xFFFFFFu);
+    return ~((min(distance_q, 0xFFu) << 24u) | tau_q);
+}
+
 
 // Samples normal texture with bilinear filtering.
 fn sample_normal_texture(uv: vec2f) -> vec3f {
@@ -108,15 +123,15 @@ fn sample_release_point_texture(uv: vec2f) -> bool {
     return mask.a > 0;
 }
 
-fn draw_line_uv(start_uv: vec2f, end_uv: vec2f, value: f32, z_delta: f32, travel_length: f32, travel_angle: f32, altitude_difference: f32) {
+fn draw_line_uv(start_uv: vec2f, end_uv: vec2f, value: f32, z_delta: f32, travel_length: f32, travel_angle: f32, altitude_difference: f32, tau: f32) {
     let start_pos = vec2u(floor(start_uv * vec2f(settings.output_resolution)));
     let end_pos = vec2u(floor(end_uv * vec2f(settings.output_resolution)));
-    draw_line_pos(start_pos, end_pos, value, z_delta, travel_length, travel_angle, altitude_difference);
+    draw_line_pos(start_pos, end_pos, value, z_delta, travel_length, travel_angle, altitude_difference, tau);
 }
 
 // implementation of bresenham's line algorithm
 // adapted from https://en.wikipedia.org/wiki/Bresenham%27s_line_algorithm#All_cases (used last one, with error) 
-fn draw_line_pos(start_pos: vec2u, end_pos: vec2u, value: f32, z_delta: f32, travel_length: f32, travel_angle: f32, altitude_difference: f32) {
+fn draw_line_pos(start_pos: vec2u, end_pos: vec2u, value: f32, z_delta: f32, travel_length: f32, travel_angle: f32, altitude_difference: f32, tau: f32) {
     let dx = abs(i32(end_pos.x) - i32(start_pos.x));
     let sx = select(-1, 1, start_pos.x < end_pos.x);
     let dy = -abs(i32(end_pos.y) - i32(start_pos.y));
@@ -146,6 +161,9 @@ fn draw_line_pos(start_pos: vec2u, end_pos: vec2u, value: f32, z_delta: f32, tra
         }
         if settings.layer5_altitudeDifference_enabled != 0 {
             atomicMax(&output_layer5_altitudeDifference[buffer_index], u32(altitude_difference * layer_scaling));
+        }
+        if settings.layer6_tau_enabled != 0 {
+            atomicMax(&output_layer6_tau[buffer_index], encode_cell(0u, tau)); // distance 0: on the line
         }
 
         if x == i32(end_pos.x) && y == i32(end_pos.y) {
@@ -212,6 +230,8 @@ fn trajectory_overlay(id: vec3<u32>) {
 
     var z_delta = 0f;
 
+    var tau = 0f; // travel time since release in seconds
+
     var velocity_magnitude = 0f;
 
     for (var i: u32 = 0; i < settings.num_steps; i++) {
@@ -260,7 +280,7 @@ fn trajectory_overlay(id: vec3<u32>) {
             }
 
             // draw line from last to current position
-            draw_line_uv(last_uv, current_uv, trajectory_value, z_delta, world_space_travel_distance, gamma, height_difference);
+            draw_line_uv(last_uv, current_uv, trajectory_value, z_delta, world_space_travel_distance, gamma, height_difference, tau);
         }
         last_uv = current_uv;
 
@@ -286,6 +306,11 @@ fn trajectory_overlay(id: vec3<u32>) {
 
             world_space_offset = world_space_offset + relative_trajectory;
             world_space_travel_distance += length(relative_trajectory);
+
+            // time for this step, step length converted to ground metres
+            // TODO: model 1 leaves tau=0 for now
+            tau += length(relative_trajectory) * settings.metres_per_unit / velocity_magnitude;
+
         } else if settings.model_type == 1 {
             let acceleration_normal = g * normal.z * normal;
             let acceleration_tangential = acceleration_gravity + acceleration_normal;
