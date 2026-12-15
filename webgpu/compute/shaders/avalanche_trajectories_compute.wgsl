@@ -100,6 +100,41 @@ fn encode_cell(distance_q: u32, tau: f32) -> u32 {
     return ~((min(distance_q, 0xFFu) << 24u) | tau_q);
 }
 
+// -----------------
+// Claude Sonnet 5.5 assisted - TEST for smoothing the lines - every cell line should store its distance to the line - shader interpolates distance
+const BAND_RADIUS: f32 = 3.0; // cells around a line that store their distance, must match streamline_overlay.wgsl
+const DIST_SCALE: f32 = 32.0; // distance is stored in 1/32 cells, 8 bits allow a radius up to 7 cells
+const CORE_RADIUS: f32 = 0.5; // closer than this counts as on the line, so overlapping lines tie and the earliest arrival wins
+
+// writes distance and travel time into every cell within BAND_RADIUS of the segment a-b
+// a and b are uv positions, tau_a and tau_b the travel times there
+fn draw_band(a_uv: vec2f, b_uv: vec2f, tau_a: f32, tau_b: f32) {
+    let res = vec2f(settings.output_resolution);
+    let a = a_uv * res; // in cell units, cell (x, y) covers [x, x+1) x [y, y+1)
+    let b = b_uv * res;
+    let ab = b - a;
+    let len2 = max(dot(ab, ab), 1e-6);
+
+    // all cells whose centre can be within the radius
+    let lo = max(vec2i(floor(min(a, b) - BAND_RADIUS)), vec2i(0));
+    let hi = min(vec2i(floor(max(a, b) + BAND_RADIUS)), vec2i(settings.output_resolution) - 1);
+
+    for (var y = lo.y; y <= hi.y; y++) {
+        for (var x = lo.x; x <= hi.x; x++) {
+            let p = vec2f(f32(x), f32(y)) + 0.5; // cell centre
+            // closest point on the segment, t = 0 at a, 1 at b
+            let t = clamp(dot(p - a, ab) / len2, 0.0, 1.0);
+            let d = length(p - (a + t * ab));
+            if d <= BAND_RADIUS {
+                let index = u32(y) * settings.output_resolution.x + u32(x);
+                let tau = mix(tau_a, tau_b, t);
+                let d_stored = max(d, CORE_RADIUS);
+                atomicMax(&output_layer6_tau[index], encode_cell(u32(round(d_stored * DIST_SCALE)), tau));
+            }
+        }
+    }
+}
+
 
 // Samples normal texture with bilinear filtering.
 fn sample_normal_texture(uv: vec2f) -> vec3f {
@@ -123,15 +158,15 @@ fn sample_release_point_texture(uv: vec2f) -> bool {
     return mask.a > 0;
 }
 
-fn draw_line_uv(start_uv: vec2f, end_uv: vec2f, value: f32, z_delta: f32, travel_length: f32, travel_angle: f32, altitude_difference: f32, tau: f32) {
+fn draw_line_uv(start_uv: vec2f, end_uv: vec2f, value: f32, z_delta: f32, travel_length: f32, travel_angle: f32, altitude_difference: f32) {
     let start_pos = vec2u(floor(start_uv * vec2f(settings.output_resolution)));
     let end_pos = vec2u(floor(end_uv * vec2f(settings.output_resolution)));
-    draw_line_pos(start_pos, end_pos, value, z_delta, travel_length, travel_angle, altitude_difference, tau);
+    draw_line_pos(start_pos, end_pos, value, z_delta, travel_length, travel_angle, altitude_difference);
 }
 
 // implementation of bresenham's line algorithm
 // adapted from https://en.wikipedia.org/wiki/Bresenham%27s_line_algorithm#All_cases (used last one, with error) 
-fn draw_line_pos(start_pos: vec2u, end_pos: vec2u, value: f32, z_delta: f32, travel_length: f32, travel_angle: f32, altitude_difference: f32, tau: f32) {
+fn draw_line_pos(start_pos: vec2u, end_pos: vec2u, value: f32, z_delta: f32, travel_length: f32, travel_angle: f32, altitude_difference: f32) {
     let dx = abs(i32(end_pos.x) - i32(start_pos.x));
     let sx = select(-1, 1, start_pos.x < end_pos.x);
     let dy = -abs(i32(end_pos.y) - i32(start_pos.y));
@@ -161,9 +196,6 @@ fn draw_line_pos(start_pos: vec2u, end_pos: vec2u, value: f32, z_delta: f32, tra
         }
         if settings.layer5_altitudeDifference_enabled != 0 {
             atomicMax(&output_layer5_altitudeDifference[buffer_index], u32(altitude_difference * layer_scaling));
-        }
-        if settings.layer6_tau_enabled != 0 {
-            atomicMax(&output_layer6_tau[buffer_index], encode_cell(0u, tau)); // distance 0: on the line
         }
 
         if x == i32(end_pos.x) && y == i32(end_pos.y) {
@@ -232,6 +264,9 @@ fn trajectory_overlay(id: vec3<u32>) {
 
     var tau = 0f; // travel time since release in seconds
 
+    var band_start_uv = uv; // where the last band piece ended
+    var band_start_tau = 0f;
+
     var velocity_magnitude = 0f;
 
     for (var i: u32 = 0; i < settings.num_steps; i++) {
@@ -280,7 +315,17 @@ fn trajectory_overlay(id: vec3<u32>) {
             }
 
             // draw line from last to current position
-            draw_line_uv(last_uv, current_uv, trajectory_value, z_delta, world_space_travel_distance, gamma, height_difference, tau);
+            draw_line_uv(last_uv, current_uv, trajectory_value, z_delta, world_space_travel_distance, gamma, height_difference);
+
+            // smooth lines: draw the band once the path has moved at least one cell
+            if settings.layer6_tau_enabled != 0 {
+                let moved = (current_uv - band_start_uv) * vec2f(settings.output_resolution);
+                if dot(moved, moved) >= 1.0 {
+                    draw_band(band_start_uv, current_uv, band_start_tau, tau);
+                    band_start_uv = current_uv;
+                    band_start_tau = tau;
+                }
+            }
         }
         last_uv = current_uv;
 
